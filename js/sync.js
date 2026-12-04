@@ -33,7 +33,9 @@ export function errorText(e) {
     'auth/email-already-in-use': 'That email already has an account. Tap Sign in instead.',
     'auth/invalid-credential': "Email or password doesn't match. Try again, or reset the password.",
     'auth/wrong-password': "Email or password doesn't match. Try again, or reset the password.",
-    'auth/user-not-found': 'No account with that email yet. Tap Create account.',
+    'auth/user-not-found': "No account with that email. Check the spelling and try again.",
+    // New sign-ups are switched off in Firebase once both people have a login.
+    'auth/admin-restricted-operation': 'New logins are turned off for this budget. If you already have one, tap Sign in.',
     'auth/too-many-requests': 'Too many tries. Wait a minute, then try again.',
     'auth/network-request-failed': 'No internet connection. Try again when you have signal.',
     'permission-denied': "That didn't work. Check the code and try again.",
