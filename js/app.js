@@ -890,6 +890,8 @@ function resetAll() {
 
 // ---------- sign-in and sharing ----------
 const joinParam = (params.get('join') || '').toUpperCase();
+// Invite links always point at the live app, even when the invite is made on the PC copy.
+const PUBLIC_URL = 'https://trickdea-star.github.io/buckle-down/';
 let busy = false;
 
 function viewWelcome() {
@@ -953,7 +955,7 @@ async function makeInvite() {
   const box = $('#invite-box');
   try {
     const code = await sync.createInvite();
-    const link = `${location.origin}${location.pathname}?join=${code}`;
+    const link = `${PUBLIC_URL}?join=${code}`;
     box.innerHTML = `<div class="invite"><div class="sub">Invite code</div><div class="code">${esc(code)}</div><div class="sub">Or send this link: ${esc(link)}</div><button class="full" data-act="share-invite" data-id="${esc(code)}">Share the invite</button></div>`;
   } catch (e) {
     box.innerHTML = `<p class="err">${esc(errorText(e))}</p>`;
@@ -961,7 +963,7 @@ async function makeInvite() {
 }
 
 async function shareInvite(code) {
-  const link = `${location.origin}${location.pathname}?join=${code}`;
+  const link = `${PUBLIC_URL}?join=${code}`;
   const text = `Here's our budget app: ${link}\nOpen it in Safari, tap Share, then "Add to Home Screen." Open it from your home screen, make your login, and use invite code ${code}.`;
   if (navigator.share) {
     try {
