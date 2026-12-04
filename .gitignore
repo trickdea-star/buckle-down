@@ -1,0 +1,8 @@
+# Never commit secrets or personal budget data
+*.key
+*.pem
+service-account*.json
+*-firebase-adminsdk-*.json
+buckle-down-backup-*.json
+.env
+__pycache__/

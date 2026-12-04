@@ -1,0 +1,50 @@
+rules_version = '2';
+
+// Buckle Down: only the two people in a household can see or change its budget.
+// Paste into Firebase console > Firestore Database > Rules, then Publish.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function memberOf(hid) {
+      return signedIn() && request.auth.uid in get(/databases/$(database)/documents/households/$(hid)).data.members;
+    }
+
+    // Each person's pointer to their household.
+    match /users/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    match /households/{hid} {
+      allow read: if signedIn() && request.auth.uid in resource.data.members;
+
+      // Start a budget with only yourself in it.
+      allow create: if signedIn() && request.resource.data.members == [request.auth.uid];
+
+      // Members change the budget, but can't change who's in it.
+      allow update: if signedIn()
+        && request.auth.uid in resource.data.members
+        && request.resource.data.members == resource.data.members;
+
+      // Join with a real invite code for this household: add only yourself, max 2 people.
+      allow update: if signedIn()
+        && !(request.auth.uid in resource.data.members)
+        && resource.data.members.size() < 2
+        && request.resource.data.members == resource.data.members.concat([request.auth.uid])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'joinCode'])
+        && get(/databases/$(database)/documents/invites/$(request.resource.data.joinCode)).data.hid == hid;
+
+      // Phones registered for reminders (notifications).
+      match /devices/{deviceId} {
+        allow read, write: if memberOf(hid);
+      }
+    }
+
+    // Invite codes: readable by code only (never listed), made and removed by members.
+    match /invites/{code} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if memberOf(request.resource.data.hid) && request.resource.data.createdBy == request.auth.uid;
+      allow delete: if signedIn() && memberOf(resource.data.hid);
+    }
+  }
+}

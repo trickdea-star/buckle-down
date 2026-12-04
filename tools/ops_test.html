@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Buckle Down: sync logic tests</title>
+<pre id="out">running…</pre>
+<script type="module">
+// Tests the change replay (ops) and the two-phone merge (rebase) without Firebase.
+import { applyOp, rebase } from '../js/ops.js';
+import { fresh } from '../js/store.js';
+
+const results = [];
+const check = (name, cond, detail = '') => results.push(`${cond ? 'PASS' : 'FAIL'}  ${name}${cond ? '' : '  ' + detail}`);
+let n = 0;
+const op = (o) => ({ ...o, opId: 'op' + ++n });
+
+// A shared copy both phones start from.
+let base = fresh();
+base.cards = [{ id: 'A', name: 'Card A', balance: 100000, apr: 20, min: 3000, startBalance: 100000 }];
+base.envelopes[0].weekly = 7500;
+const groceries = base.envelopes[2].id;
+
+// Phone 1 (DJ) and phone 2 (Julie) each log a purchase at the same time.
+const djOp = op({ type: 'tx.add', tx: { id: 't1', amount: 1200, env: groceries, date: '2026-12-04', note: 'milk', who: 'p1' }, cutoff: '2025-01-01' });
+const julieOp = op({ type: 'tx.add', tx: { id: 't2', amount: 3400, env: groceries, date: '2026-12-04', note: 'diapers', who: 'p2' }, cutoff: '2025-01-01' });
+
+// The server gets Julie's first (her transaction commits), then DJ's replays on top.
+let server = applyOp(base, julieOp);
+let serverRecent = [julieOp.opId];
+// DJ's phone, before its write lands, sees the server copy + its own pending op.
+const djView = rebase(server, serverRecent, [djOp]);
+check('both purchases visible on DJ phone before sync', djView.tx.length === 2, JSON.stringify(djView.tx.map((t) => t.id)));
+// DJ's transaction replays his op on the newest server copy.
+server = applyOp(server, djOp);
+serverRecent.push(djOp.opId);
+check('server keeps both purchases (no overwrite)', server.tx.length === 2 && server.tx.some((t) => t.id === 't1') && server.tx.some((t) => t.id === 't2'));
+// Snapshot arrives while DJ's op is still in pending: must not double-count.
+const djAfter = rebase(server, serverRecent, [djOp]);
+check('no double count when the server already has the change', djAfter.tx.length === 2, String(djAfter.tx.length));
+// Replaying the same op twice (retry) is harmless.
+check('tx.add is safe to repeat', applyOp(server, djOp).tx.length === 2);
+
+// Checklist: extra payment then undo puts the exact amount back.
+const set = op({ type: 'check.set', week: '2026-12-04', item: { id: 'extra', kind: 'extra', debtId: 'A', amount: 1500, label: 'x' } });
+let s = applyOp(base, set);
+check('checking extra lowers the card', s.cards[0].balance === 98500, s.cards[0].balance);
+s = applyOp(s, set);
+check('checking the same item twice only counts once', s.cards[0].balance === 98500, s.cards[0].balance);
+s = applyOp(s, op({ type: 'check.unset', week: '2026-12-04', itemId: 'extra' }));
+check('unchecking puts it back', s.cards[0].balance === 100000, s.cards[0].balance);
+
+// Two phones pay the same card at once: both payments count.
+const pay1 = op({ type: 'debt.pay', id: 'A', amount: 10000 });
+const pay2 = op({ type: 'debt.pay', id: 'A', amount: 5000 });
+const both = [pay1, pay2].reduce(applyOp, base);
+check('two payments from two phones both count', both.cards[0].balance === 85000, both.cards[0].balance);
+
+// One phone edits a bill while the other logs a purchase: neither is lost.
+const rent = base.bills[0].id;
+const billOp = op({ type: 'bill.save', id: rent, fields: { name: 'Rent', amount: 150000, dueDay: 1, kind: 'bill', balance: null, apr: null }, since: '2027-01' });
+const merged = [julieOp, billOp].reduce(applyOp, base);
+check('bill edit and purchase both survive', merged.bills[0].dueDay === 1 && merged.tx.length === 1);
+
+// Apply never changes the copy it was given.
+const before = JSON.stringify(base);
+applyOp(base, pay1);
+check('applyOp leaves the original untouched', JSON.stringify(base) === before);
+
+// Replace (undo / restore backup).
+const rep = applyOp(both, op({ type: 'replace', state: base }));
+check('replace restores the whole budget', rep.cards[0].balance === 100000 && rep.tx.length === 0);
+
+// Goal move never goes below zero.
+const g = base.goals[0].id;
+const gm = applyOp(base, op({ type: 'goal.move', id: g, delta: -500 }));
+check('taking out more than saved stops at $0', gm.goals[0].saved === 0, gm.goals[0].saved);
+
+const fails = results.filter((r) => r.startsWith('FAIL')).length;
+document.getElementById('out').textContent = results.join('\n') + `\n\n${results.length - fails} passed, ${fails} failed`;
+window.__result = { fails, total: results.length };
+</script>
+</html>
